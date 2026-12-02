@@ -1,0 +1,27 @@
+import asyncio
+
+from {{ package_name }}.config import Settings
+from {{ package_name }}.config.dynamic import DynamicSettings
+from {{ package_name }}.entrypoints.worker.runner import run_worker
+
+
+async def test_worker_consumes_and_stops():
+    queue = asyncio.Queue()
+    queue.put_nowait("one")
+    queue.put_nowait("two")
+    stop = asyncio.Event()
+    seen = []
+
+    async def process(text):
+        seen.append(text)
+        return text
+
+    state = DynamicSettings(
+        Settings(_env_file=None, worker_poll_seconds=0.01, worker_concurrency=2)
+    )
+    task = asyncio.create_task(run_worker(state, process, stop, queue))
+    async with asyncio.timeout(2):
+        await queue.join()
+        stop.set()
+        await task
+    assert sorted(seen) == ["one", "two"]

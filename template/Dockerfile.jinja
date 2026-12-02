@@ -1,4 +1,4 @@
-FROM python:3.14.10-slim
+{% if preset == 'agent' %}FROM python:3.14.10-slim
 RUN pip install --no-cache-dir uv==0.13.10
 WORKDIR /app
 COPY pyproject.toml uv.lock README.md ./
@@ -7,3 +7,20 @@ RUN uv sync --locked --no-dev --no-editable
 USER 65532:65532
 ENV PYTHONUNBUFFERED=1
 ENTRYPOINT ["/app/.venv/bin/python", "-m", "{{ package_name }}.cli"]
+{% else %}FROM python:3.14.10-slim AS build
+RUN pip install --no-cache-dir uv==0.13.10
+WORKDIR /app
+COPY pyproject.toml uv.lock README.md ./
+COPY src ./src
+RUN uv sync --locked --no-dev --no-editable
+
+FROM python:3.14.10-slim
+WORKDIR /app
+COPY --from=build /app/.venv /app/.venv
+USER 65532:65532
+ENV PYTHONUNBUFFERED=1
+ENTRYPOINT ["/app/.venv/bin/python", "-m", "{{ package_name }}"]
+{% if runtime_mode in ['grpc', 'grpc_worker'] %}CMD ["--serve"{% if runtime_mode == 'grpc_worker' %}, "--worker"{% endif %}]
+{% elif runtime_mode == 'worker' %}CMD ["--worker"]
+{% else %}CMD ["--help"]
+{% endif %}{% endif %}

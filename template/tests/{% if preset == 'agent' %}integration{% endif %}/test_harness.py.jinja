@@ -8,9 +8,10 @@ from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
 from langchain_core.runnables import RunnableLambda
 from langchain_core.tools import tool
 
+from {{ package_name }}.app.agents import create_registry
+from {{ package_name }}.app.harness.runtime import build_agent, run_turn
 from {{ package_name }}.config import Settings
 from {{ package_name }}.example import run_example
-from {{ package_name }}.graph import build_agent, run_turn
 
 
 @tool
@@ -32,6 +33,27 @@ def inventory_model(messages: list[BaseMessage]) -> AIMessage:
 async def test_text_agent_runs_offline():
     assert await run_example("Hello   Python", Settings(_env_file=None), live=False) == (
         "Hello Python"
+    )
+
+
+async def test_main_and_example_agents_share_the_turn_budget():
+    registry = create_registry(Settings(_env_file=None), live=False)
+    result = await run_turn(
+        registry.get("{{ agent_name }}"),
+        "hello   world",
+        turn_timeout_seconds=2,
+        recursion_limit=16,
+        max_tool_calls=1,
+    )
+    assert result == "The agent reached its step limit."
+    assert (
+        await run_turn(
+            registry.get("example_agent"),
+            "hello   world",
+            turn_timeout_seconds=2,
+            recursion_limit=16,
+        )
+        == "hello world"
     )
 
 

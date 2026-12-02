@@ -1,0 +1,26 @@
+import grpc
+import pytest
+
+from {{ package_name }}.client.grpc_channel import grpc_channel
+from {{ package_name }}.config import Settings
+from {{ package_name }}.domain.enums import ErrorCode
+from {{ package_name }}.domain.errors import DomainError
+from {{ package_name }}.entrypoints.grpc.server import running_server
+from {{ package_name }}.gen import probe_pb2, probe_pb2_grpc
+from {{ package_name }}.infra.errors import from_rpc_error
+
+
+async def test_kratos_error_round_trip():
+    settings = Settings(_env_file=None, grpc_address="127.0.0.1:0", nacos_address=None)
+
+    async def process(text):
+        raise DomainError("invalid input")
+
+    async with running_server(settings, process) as port:
+        async with grpc_channel(f"127.0.0.1:{port}") as channel:
+            stub = probe_pb2_grpc.ProbeServiceStub(channel)
+            with pytest.raises(grpc.aio.AioRpcError) as failure:
+                await stub.Check(probe_pb2.CheckRequest(text="invalid"), timeout=3)
+            result = from_rpc_error(failure.value)
+            assert result.code == ErrorCode.INVALID_ARGUMENT
+            assert str(result) == "invalid input"

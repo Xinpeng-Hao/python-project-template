@@ -1,0 +1,16 @@
+syntax = "proto3";
+
+package {{ package_name }}.v1;
+
+service ProbeService {
+  rpc Check(CheckRequest) returns (CheckReply);
+  rpc Watch(CheckRequest) returns (stream CheckReply);
+}
+
+message CheckRequest {
+  string text = 1;
+}
+
+message CheckReply {
+  string message = 1;
+}

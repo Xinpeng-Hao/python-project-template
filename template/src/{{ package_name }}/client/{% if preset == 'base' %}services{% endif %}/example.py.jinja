@@ -1,0 +1,17 @@
+import grpc
+
+from ...domain.models import TextResult
+from ...gen import probe_pb2, probe_pb2_grpc
+from ...infra.errors import from_rpc_error
+from ...infra.nacos import Discovery
+from ..grpc_channel import discovered_channel
+
+
+async def check_text(discovery: Discovery, text: str, timeout_seconds: float = 10) -> TextResult:
+    async with discovered_channel(discovery) as channel:
+        stub = probe_pb2_grpc.ProbeServiceStub(channel)
+        try:
+            reply = await stub.Check(probe_pb2.CheckRequest(text=text), timeout=timeout_seconds)
+        except grpc.aio.AioRpcError as error:
+            raise from_rpc_error(error) from error
+    return TextResult(text=reply.message)

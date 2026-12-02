@@ -1,0 +1,5 @@
+{% if preset == 'agent' %}def normalize_text(text: str) -> str:
+    """Collapse whitespace in the example input."""
+    return " ".join(text.split())
+{% else %}from .core.example_logic import normalize_text as normalize_text
+{% endif %}

@@ -1,0 +1,7 @@
+from .enums import ErrorCode
+
+
+class DomainError(Exception):
+    def __init__(self, message: str, code: ErrorCode = ErrorCode.INVALID_ARGUMENT) -> None:
+        super().__init__(message)
+        self.code = code

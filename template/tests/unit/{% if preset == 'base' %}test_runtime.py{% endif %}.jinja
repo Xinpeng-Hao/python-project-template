@@ -1,0 +1,29 @@
+import pytest
+
+from {{ package_name }}.app.services.example_service import process_text
+from {{ package_name }}.config import Settings
+from {{ package_name }}.config.dynamic import DynamicSettings
+
+
+async def test_service_example():
+    assert await process_text("hello   world") == "hello world"
+
+
+def test_yaml_and_environment(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config.yaml").write_text("log_level: WARNING\n", encoding="utf-8")
+    assert Settings(_env_file=None).log_level == "WARNING"
+    monkeypatch.setenv("APP_LOG_LEVEL", "DEBUG")
+    assert Settings(_env_file=None).log_level == "DEBUG"
+
+
+def test_dynamic_update():
+    state = DynamicSettings(Settings(_env_file=None))
+    state.update('{"worker_poll_seconds": 0.25}')
+    assert state.current.worker_poll_seconds == 0.25
+    with pytest.raises(ValueError):
+        state.update('{"worker_poll_seconds": -1}')
+    assert state.current.worker_poll_seconds == 0.25
+    with pytest.raises(ValueError):
+        state.update('{"nacos_namespace": "other"}')
+    assert state.current.nacos_namespace == "public"

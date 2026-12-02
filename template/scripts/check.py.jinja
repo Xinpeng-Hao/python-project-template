@@ -1,0 +1,45 @@
+{% if preset == 'agent' %}"""Check a generated project using its current development environment."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main() -> None:
+    commands = [
+        ("contracts/generate.py", "--check"),
+        ("-m", "ruff", "check", "."),
+        ("-m", "ruff", "format", "--check", "."),
+        ("-m", "pytest", "-q"),
+    ]
+    for command in commands:
+        subprocess.run([sys.executable, *command], cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    main()
+{% else %}"""Check a generated project using its current development environment."""
+
+import subprocess
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+def main() -> None:
+    commands = [
+        ("scripts/gen_proto.py", "--check"),
+        ("-m", "ruff", "check", "."),
+        ("-m", "ruff", "format", "--check", "."),
+        ("-m", "pytest", "-q"),
+    ]
+    for command in commands:
+        subprocess.run([sys.executable, *command], cwd=ROOT, check=True)
+
+
+if __name__ == "__main__":
+    main()
+{% endif %}

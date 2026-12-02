@@ -1,0 +1,37 @@
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+
+from {{ package_name }}.infra.nacos import Discovery, registered_instance
+
+
+async def test_nacos_round_robin_and_refresh():
+    def instance(port):
+        return SimpleNamespace(
+            ip="127.0.0.1", port=port, enabled=True, healthy=True, metadata={"kind": "grpc"}
+        )
+
+    naming = AsyncMock()
+    naming.list_instances.return_value = [instance(10002), instance(10001)]
+    discovery = Discovery(naming, "example.grpc")
+    assert [await discovery.next_address() for _ in range(4)] == [
+        "127.0.0.1:10001",
+        "127.0.0.1:10002",
+        "127.0.0.1:10001",
+        "127.0.0.1:10002",
+    ]
+    naming.list_instances.return_value = [instance(10002)]
+    assert await discovery.next_address() == "127.0.0.1:10002"
+    naming.list_instances.return_value = []
+    with pytest.raises(LookupError):
+        await discovery.next_address()
+
+
+async def test_nacos_deregisters_on_failure():
+    naming = AsyncMock()
+    with pytest.raises(RuntimeError, match="sample failure"):
+        async with registered_instance(naming, "example.grpc", "127.0.0.1", 10001):
+            raise RuntimeError("sample failure")
+    naming.register_instance.assert_awaited_once()
+    naming.deregister_instance.assert_awaited_once()

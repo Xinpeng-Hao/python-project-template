@@ -1,0 +1,83 @@
+{% if preset == 'agent' %}from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import grpc
+
+from ..infra.context import current_metadata
+from ..infra.nacos import Discovery
+
+
+def _with_metadata(details: grpc.aio.ClientCallDetails) -> grpc.aio.ClientCallDetails:
+    headers = list(details.metadata or ())
+    trusted = dict(current_metadata())
+    headers = [(key, value) for key, value in headers if key not in trusted]
+    headers.extend(trusted.items())
+    return details._replace(metadata=tuple(headers))
+
+
+class UnaryMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
+    async def intercept_unary_unary(self, continuation, details, request):
+        return await continuation(_with_metadata(details), request)
+
+
+class StreamMetadataInterceptor(grpc.aio.UnaryStreamClientInterceptor):
+    async def intercept_unary_stream(self, continuation, details, request):
+        return await continuation(_with_metadata(details), request)
+
+
+@asynccontextmanager
+async def grpc_channel(address: str) -> AsyncIterator[grpc.aio.Channel]:
+    async with grpc.aio.insecure_channel(
+        address,
+        interceptors=[UnaryMetadataInterceptor(), StreamMetadataInterceptor()],
+    ) as channel:
+        yield channel
+
+
+@asynccontextmanager
+async def discovered_channel(discovery: Discovery) -> AsyncIterator[grpc.aio.Channel]:
+    async with grpc_channel(await discovery.next_address()) as channel:
+        yield channel
+{% else %}from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+import grpc
+from opentelemetry.propagate import inject
+
+from ..infra.context import current_metadata
+from ..infra.nacos import Discovery
+
+
+def _with_metadata(details: grpc.aio.ClientCallDetails) -> grpc.aio.ClientCallDetails:
+    headers = list(details.metadata or ())
+    trusted = dict(current_metadata())
+    inject(trusted)
+    headers = [(key, value) for key, value in headers if key not in trusted]
+    headers.extend(trusted.items())
+    return details._replace(metadata=tuple(headers))
+
+
+class UnaryMetadataInterceptor(grpc.aio.UnaryUnaryClientInterceptor):
+    async def intercept_unary_unary(self, continuation, details, request):
+        return await continuation(_with_metadata(details), request)
+
+
+class StreamMetadataInterceptor(grpc.aio.UnaryStreamClientInterceptor):
+    async def intercept_unary_stream(self, continuation, details, request):
+        return await continuation(_with_metadata(details), request)
+
+
+@asynccontextmanager
+async def grpc_channel(address: str) -> AsyncIterator[grpc.aio.Channel]:
+    async with grpc.aio.insecure_channel(
+        address,
+        interceptors=[UnaryMetadataInterceptor(), StreamMetadataInterceptor()],
+    ) as channel:
+        yield channel
+
+
+@asynccontextmanager
+async def discovered_channel(discovery: Discovery) -> AsyncIterator[grpc.aio.Channel]:
+    async with grpc_channel(await discovery.next_address()) as channel:
+        yield channel
+{% endif %}

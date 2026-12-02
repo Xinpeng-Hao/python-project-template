@@ -1,0 +1,28 @@
+{% if preset == 'agent' %}from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_prefix="APP_", env_file=".env", extra="ignore")
+
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    grpc_address: str = "127.0.0.1:50051"
+    grpc_advertise_host: str = "127.0.0.1"
+    grpc_timeout_seconds: float = Field(default=10, gt=0)
+    shutdown_grace_seconds: float = Field(default=5, ge=0)
+    nacos_address: str | None = None
+    nacos_namespace: str = "public"
+    nacos_service_name: str = "{{ project_name }}.grpc"
+{% if preset == 'agent' %}    model: str | None = None
+    subagent_model: str | None = None
+    model_timeout_seconds: float = Field(default=20, gt=0)
+    model_max_tokens: int = Field(default=1024, gt=0)
+    turn_timeout_seconds: float = Field(default=45, gt=0)
+    recursion_limit: int = Field(default=16, ge=5, le=100)
+    max_tool_calls: int = Field(default=12, ge=1)
+    max_agent_depth: int = Field(default=3, ge=1)
+{% endif -%}
+{% else %}from .settings import Settings as Settings
+{% endif %}

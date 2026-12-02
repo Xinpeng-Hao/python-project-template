@@ -1,0 +1,58 @@
+{% if preset == 'agent' %}import argparse
+import asyncio
+
+{% if preset == 'agent' %}from ..app.agents import create_registry
+from ..app.harness.runtime import run_turn
+{% else %}from ..app.workflows.normalize import process_text
+{% endif %}from ..config import Settings
+from ..infra.logging import configure_logging
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="{{ project_name }}")
+    parser.add_argument("text", nargs="?", help="Text to process")
+    parser.add_argument("--serve", action="store_true", help="Start the internal gRPC service")
+{% if preset == 'agent' %}    parser.add_argument("--live", action="store_true", help="Use the configured models")
+    parser.add_argument("--agent", default="{{ agent_name }}", help="Registered agent name")
+{% endif %}    args = parser.parse_args()
+    settings = Settings()
+    configure_logging(settings.log_level)
+    if args.serve:
+        from .grpc.server import serve
+
+{% if preset == 'agent' %}        asyncio.run(serve(settings, live=args.live))
+{% else %}        asyncio.run(serve(settings))
+{% endif %}        return
+    if args.text is None:
+        parser.error("text is required unless --serve is used")
+{% if preset == 'agent' %}    try:
+        registry = create_registry(settings, live=args.live)
+        graph = registry.get(args.agent)
+        result = asyncio.run(
+            run_turn(
+                graph,
+                args.text,
+                turn_timeout_seconds=settings.turn_timeout_seconds,
+                recursion_limit=settings.recursion_limit,
+                max_tool_calls=settings.max_tool_calls,
+                max_agent_depth=settings.max_agent_depth,
+            )
+        )
+    except (ValueError, TimeoutError) as error:
+        parser.exit(1, str(error) + "\n")
+{% else %}    result = process_text(args.text)
+{% endif %}    print(result)
+{% else %}import argparse
+
+
+def parse_args() -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="{{ project_name }}")
+    parser.add_argument("text", nargs="?", help="Text to process locally")
+{% if runtime_mode in ['grpc', 'grpc_worker'] %}    parser.add_argument("--serve", action="store_true", help="Start the gRPC service")
+{% endif %}{% if runtime_mode in ['worker', 'grpc_worker'] %}    parser.add_argument("--worker", action="store_true", help="Run the background worker")
+{% endif %}{% if include_llm %}    parser.add_argument("--live", action="store_true", help="Call the configured model")
+{% endif %}    args = parser.parse_args()
+    if args.text is None{% if runtime_mode in ['grpc', 'grpc_worker'] %} and not args.serve{% endif %}{% if runtime_mode in ['worker', 'grpc_worker'] %} and not args.worker{% endif %}:
+        parser.error("text or a runtime option is required")
+    return args
+{% endif %}

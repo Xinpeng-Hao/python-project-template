@@ -1,0 +1,7 @@
+from ...domain.core.example_logic import normalize_text
+from ...domain.models import TextResult
+
+
+async def process_text(text: str) -> str:
+    result = TextResult(text=normalize_text(text))
+    return result.text

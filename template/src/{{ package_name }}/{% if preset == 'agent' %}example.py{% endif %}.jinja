@@ -1,11 +1,14 @@
+from .app.agents import create_registry
+from .app.harness.runtime import run_turn
 from .config import Settings
-from .graph import create_agent_graph, run_turn
 
 
 async def run_example(text: str, settings: Settings, *, live: bool) -> str:
     return await run_turn(
-        create_agent_graph(settings, live=live),
+        create_registry(settings, live=live).get("{{ agent_name }}"),
         text,
         turn_timeout_seconds=settings.turn_timeout_seconds,
         recursion_limit=settings.recursion_limit,
+        max_tool_calls=settings.max_tool_calls,
+        max_agent_depth=settings.max_agent_depth,
     )

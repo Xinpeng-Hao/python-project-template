@@ -1,9 +1,11 @@
-# {{ project_name }}
+{% if preset == 'agent' %}# {{ project_name }}
 
-默认使用 Python 3.14.10，开发环境和 Dockerfile 均采用该版本。GitLab CI 检查 Python 3.11 至 3.14。第一次进入项目时运行以下命令。
+默认使用 Python 3.14.10，GitLab CI 检查 Python 3.11 至 3.14。
 
 ```powershell
 uv sync
+uv run --locked python contracts/generate.py
+uv run --locked python contracts/generate.py --check
 uv run --locked python -m {{ package_name }}.cli 'hello   world'
 uv run --locked ruff check .
 uv run --locked ruff format --check .
@@ -11,38 +13,100 @@ uv run --locked python -m pytest -q
 uv build
 ```
 
-示例命令打印 `hello world`。`uv sync` 首次创建 `uv.lock`，把它和 `.copier-answers.yml` 一起提交到项目仓库。Python 和依赖版本范围见 `pyproject.toml`。应用与开发依赖的精确版本见 `uv.lock`，uv 固定版本见 GitLab CI 与 Dockerfile。配置示例在 `.env.example`。调整配置时复制成 `.env`，项目从环境变量读取部署配置。
+示例命令打印 hello world。首次同步生成 uv.lock，将其和 .copier-answers.yml 一起提交。需要修改配置时复制 .env.example 到 .env。
+
+## 目录与运行方式
+
+直接执行 `uv run --locked python -m {{ package_name }} --help` 可使用包入口。生成 Protobuf 后可用 `uv run --locked python scripts/check.py` 集中执行契约检查、Ruff 和 pytest。项目架构见 [docs/architecture.md](docs/architecture.md)。
+
+- entrypoints/cli.py 提供本地入口，entrypoints/grpc/ 提供内部 gRPC 服务和健康检查。
+- app/workflows/ 放确定性业务流程，domain/ 放领域规则。
+- infra/ 管理日志、请求上下文及 Nacos 注册发现，client/ 管理外部服务适配。
+- contracts/ 放 Protobuf 源契约和生成命令，src/{{ package_name }}/gen/ 保存生成物，首次生成后将 stub 提交到项目仓库。仅 entrypoints/grpc 和 client 可以调用生成物。
+
+启动内网 gRPC 服务前先生成 Protobuf stub。
+
+```powershell
+uv run --locked python -m {{ package_name }}.main --serve
+```
+
+默认监听 127.0.0.1:50051。配置 APP_GRPC_ADDRESS、APP_GRPC_ADVERTISE_HOST、APP_NACOS_ADDRESS 后可注册服务，APP_NACOS_NAMESPACE 默认 public，APP_NACOS_SERVICE_NAME 默认 {{ project_name }}.grpc。Nacos 发现按每次新建通道刷新健康实例。示例支持 Unary 和服务端单向流，metadata 在调用前透传。集群内微服务默认仅暴露 gRPC，HTTP 如启用仅供健康检查和监控。业务鉴权、Kratos 错误映射、TLS 与实际 Nacos 部署按服务要求接入。
 
 {% if preset == 'agent' %}
-## 接入项目自己的业务
+## Agent 接入
 
-Agent 使用 LangGraph 1.2.25。
+主 Agent {{ agent_name }} 和 example_agent 在 app/agents/ 下平级组织。主 Agent 委派 example_agent 调用文本工具。各 Agent 的 graph.py 注册自己的提示词、工具、状态和模型，通过 app/harness/dispatcher.py 创建委派工具，在 agents/__init__.py 装配注册表。
 
-- 把规则写进 `src/{{ package_name }}/domain.py` 或该项目的业务模块。
-- 修改 `src/{{ package_name }}/tools.py` 注册工具，在 `prompts.py` 写提示词，在 `state.py` 定义状态。模型通过 `models.py` 接入，调用权限在业务适配层核验。
-- `graph.py` 组装 Agent 执行流程。测试可以通过 `build_agent(model, prompt=..., tools=...)` 注入本地模型替身。
-- 运行时的会话存储、接口类型和部署配置由该项目按需求接入。
+```powershell
+uv run --locked python -m {{ package_name }}.cli 'hello   world' --agent example_agent
+```
 
-默认 CLI 使用本地模型替身。要试真实模型，先复制 `.env.example` 到 `.env`，配置 `APP_MODEL` 和对应提供商的密钥，再显式运行。
+默认离线模型替身无需 API Key。真实模型配置 APP_MODEL、对应供应商的密钥，可选 APP_SUBAGENT_MODEL 独立配置子 Agent，再执行 --live。
 
 ```powershell
 uv run --locked --env-file .env python -m {{ package_name }}.cli 'hello   world' --live
 ```
 
-模型配置中的 `APP_MODEL` 格式为 `提供商:模型名`。例如使用 OpenAI 提供商时配置 `OPENAI_API_KEY`。当前依赖包含 OpenAI 适配包。
-## 在 LangGraph Studio 中查看
+Harness 限制 CLI 与 gRPC 整轮时间、图步数、跨 Agent 工具预算和委派深度。Agent 每轮从新消息状态运行，持久化按业务需求接入。app/skills/example/SKILL.md 是业务技能文件示例，业务可自行实现按需加载。
 
-`langgraph.json` 在项目根目录，引用 `graph.py` 中的 `server_graph`。先把 `.env.example` 复制成 `.env`，在其中填写 `LANGSMITH_API_KEY`，再在项目目录执行下面的命令。浏览器里打开命令输出中的 Studio 地址。
+## LangGraph Studio
 
 ```powershell
 uv sync --locked --group studio
 uv run --locked --group studio python -X utf8 -m langgraph_cli dev --no-browser
 ```
 
-Studio 中的 Agent 默认也用本地模型替身。配置 `APP_MODEL` 和对应提供商的密钥后，Studio 会使用真实模型。 [LangGraph 本地服务文档](https://docs.langchain.com/oss/python/langgraph/local-server)
+langgraph.json 指向 app/agents 中的主图工厂。Studio 的直接图调用受图步数、模型超时及子 Agent 执行限制约束。需要完整轮次共享预算时从应用运行入口调用。配置 LANGSMITH_API_KEY 后可使用 Studio。[LangGraph 本地服务](https://docs.langchain.com/oss/python/langgraph/local-server)
 
-{% else %}
-## 接入项目自己的业务
+{% endif -%}
+{% else %}# {{ project_name }}
 
-在 `src/{{ package_name }}/domain.py` 替换示例规则，并在 `cli.py` 适配你的输入和输出。有持久化、RPC 或其他外部系统时，按项目需要增加适配层。
+普通 Python 项目，运行模式为 `{{ runtime_mode }}`，可选直接 LLM 调用。
+
+## 本地运行
+
+```powershell
+uv sync
+uv run --locked python scripts/gen_proto.py
+uv run --locked python -m {{ package_name }} 'hello   world'
+uv run --locked python scripts/check.py
+uv build
+```
+
+示例输出 hello world。提交 uv.lock、源契约及生成的 stubs。需要配置时将 .env.example 复制为 .env。
+
+{% if runtime_mode in ['grpc', 'grpc_worker'] %}启动 gRPC 服务。
+
+```powershell
+uv run --locked python -m {{ package_name }} --serve
+```
+
+本地默认监听 127.0.0.1:50051。集群部署设置 APP_GRPC_ADDRESS 和 APP_GRPC_ADVERTISE_HOST。配置 APP_NACOS_ADDRESS 后注册服务，命名空间默认 public。
+
+{% endif %}{% if runtime_mode in ['worker', 'grpc_worker'] %}启动 Worker。
+
+```powershell
+uv run --locked python -m {{ package_name }} --worker
+```
+
+runner 使用注入的 asyncio.Queue 演示并发消费和优雅退出。业务项目接入自己的任务队列、租约心跳和结果上报协议。{% if runtime_mode == 'grpc_worker' %}使用 --serve --worker 可同时启动两个入口。{% endif %}
+
+{% endif %}{% if include_llm %}在 .env 设置 APP_MODEL、OPENAI_API_KEY 和可选 APP_MODEL_BASE_URL，使 CLI 调用固定 Prompt。
+
+```powershell
+uv run --locked --env-file .env python -m {{ package_name }} --live 'example text'
+```
+
+{% endif %}## 配置与架构
+
+可选 config.yaml 提供本地静态配置，环境变量与 .env 的优先级更高。配置 APP_OTEL_ENDPOINT 后导出追踪。配置 APP_NACOS_ADDRESS、APP_NACOS_CONFIG_DATA_ID 后从 Nacos 监听 JSON 配置。可热更新 log_level、worker_poll_seconds{% if include_llm %}、model_timeout_seconds{% endif %}，其他参数以进程启动配置为准。
+
+- entrypoints 负责协议解析和调用应用层。
+- app/services 编排确定性业务用例。
+- domain/core 承载独立的领域规则与算法。
+- client 封装外部服务调用及协议转换。
+- infra、config 提供技术底座。
+- proto 保存源契约，scripts/gen_proto.py 负责生成，gen 保存只读生成物。
+
+详见 [docs/architecture.md](docs/architecture.md) 与 [AGENTS.md](AGENTS.md)。Docker 构建前先同步依赖并生成 stub。
 {% endif %}

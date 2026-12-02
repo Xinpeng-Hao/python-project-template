@@ -1,0 +1,68 @@
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+
+from .settings import Settings
+
+logger = logging.getLogger(__name__)
+
+
+class DynamicSettings:
+    """Replace only validated reloadable values, preserving startup settings."""
+
+    def __init__(self, settings: Settings) -> None:
+        self._initial = settings
+        self.current = settings
+
+    def update(self, content: str) -> None:
+        values = json.loads(content)
+        if not isinstance(values, dict):
+            raise ValueError("Dynamic configuration must be a JSON object")
+        allowed = {"log_level", "worker_poll_seconds"}
+{% if include_llm %}        allowed.add("model_timeout_seconds")
+{% endif %}        unknown = set(values) - allowed
+        if unknown:
+            raise ValueError(f"Unsupported dynamic configuration: {sorted(unknown)}")
+        self.current = Settings.model_validate(self._initial.model_dump() | values)
+        logging.getLogger().setLevel(self.current.log_level)
+
+
+@asynccontextmanager
+async def watch_settings(state: DynamicSettings) -> AsyncIterator[None]:
+    settings = state.current
+    if not settings.nacos_address or not settings.nacos_config_data_id:
+        yield
+        return
+
+    from v2.nacos import ClientConfigBuilder, ConfigParam, NacosConfigService
+
+    config = (
+        ClientConfigBuilder()
+        .server_address(settings.nacos_address)
+        .namespace_id(settings.nacos_namespace)
+        .build()
+    )
+    async with asyncio.timeout(15):
+        service = await NacosConfigService.create_config_service(config)
+    data_id = settings.nacos_config_data_id
+    group = settings.nacos_config_group
+
+    async def listener(tenant, group, data_id, content):
+        try:
+            state.update(content)
+        except (ValueError, TypeError):
+            logger.exception("Rejected Nacos configuration update")
+
+    try:
+        await service.add_listener(data_id, group, listener)
+        try:
+            content = await service.get_config(ConfigParam(data_id=data_id, group=group))
+            if content:
+                state.update(content)
+            yield
+        finally:
+            await service.remove_listener(data_id, group, listener)
+    finally:
+        await service.shutdown()

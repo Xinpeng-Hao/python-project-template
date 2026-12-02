@@ -1,0 +1,37 @@
+{% if preset == 'agent' %}verify:
+  image: "python:${PYTHON_VERSION}-slim"
+  parallel:
+    matrix:
+      - PYTHON_VERSION: ["3.11", "3.12", "3.13", "3.14.10"]
+  script:
+    - python -m pip install uv==0.13.10
+    - export UV_PYTHON="$PYTHON_VERSION"
+    - uv sync --locked
+    - uv run --locked python contracts/generate.py
+    - uv run --locked python contracts/generate.py --check
+    - uv run --locked ruff check .
+    - uv run --locked ruff format --check .
+    - uv run --locked pytest -q
+    - uv build
+{% else %}verify:
+  image: "python:${PYTHON_VERSION}-slim"
+  parallel:
+    matrix:
+      - PYTHON_VERSION: ["3.11", "3.12", "3.13", "3.14.10"]
+  script:
+    - python -m pip install uv==0.13.10
+    - export UV_PYTHON="$PYTHON_VERSION"
+    - uv sync --locked
+    - uv run --locked python scripts/gen_proto.py --check
+    - uv run --locked ruff check .
+    - uv run --locked ruff format --check .
+    - uv run --locked pytest -q
+    - uv build
+
+docker-build:
+  image: docker:cli
+  services:
+    - docker:dind
+  script:
+    - docker build -t "$CI_PROJECT_NAME:$CI_COMMIT_SHORT_SHA" .
+{% endif %}

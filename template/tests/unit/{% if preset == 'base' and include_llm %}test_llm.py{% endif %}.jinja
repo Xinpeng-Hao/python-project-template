@@ -1,0 +1,12 @@
+from unittest.mock import AsyncMock
+
+from {{ package_name }}.app.prompts import example_prompt
+from {{ package_name }}.config import Settings
+
+
+async def test_prompt_calls_direct_model(monkeypatch):
+    complete = AsyncMock(return_value="summary")
+    monkeypatch.setattr(example_prompt, "complete", complete)
+    settings = Settings(_env_file=None, model="mock")
+    assert await example_prompt.generate_text("text", settings) == "summary"
+    complete.assert_awaited_once_with(settings, "Summarize the supplied text concisely.", "text")

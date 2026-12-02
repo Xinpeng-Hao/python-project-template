@@ -1,0 +1,37 @@
+from pathlib import Path
+
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.runnables import RunnableLambda
+from langgraph.graph.state import CompiledStateGraph
+
+from ....client.llm_adapter import create_live_model
+from ....config import Settings
+from ...harness.context_builder import load_instructions
+from ...harness.runtime import build_agent
+from ...tools.text import clean_text
+from .state import State
+
+
+def demo_model(messages: list[BaseMessage]) -> AIMessage:
+    last_message = messages[-1]
+    if isinstance(last_message, ToolMessage):
+        return AIMessage(content=last_message.content)
+    return AIMessage(
+        content="",
+        tool_calls=[{"name": "clean_text", "args": {"text": last_message.text}, "id": "demo"}],
+    )
+
+
+def create_graph(settings: Settings, *, live: bool) -> CompiledStateGraph:
+    tools = (clean_text,)
+    model = (
+        create_live_model(settings, tools, model_name=settings.subagent_model)
+        if live
+        else RunnableLambda(demo_model)
+    )
+    return build_agent(
+        model,
+        prompt=load_instructions(Path(__file__).with_name("instructions.md")),
+        tools=tools,
+        state_schema=State,
+    )

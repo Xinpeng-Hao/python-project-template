@@ -1,0 +1,67 @@
+{% if preset == 'agent' %}from .entrypoints.cli import main
+
+if __name__ == "__main__":
+    main()
+{% else %}import asyncio
+{% if runtime_mode != 'cli' %}import signal
+from contextlib import suppress
+{% endif %}
+{% if include_llm %}from .app.prompts.example_prompt import generate_text
+{% endif %}from .app.services.example_service import process_text
+from .config import Settings
+from .config.dynamic import DynamicSettings, watch_settings
+from .entrypoints.cli import parse_args
+{% if runtime_mode in ['grpc', 'grpc_worker'] %}from .entrypoints.grpc.server import serve
+{% endif %}{% if runtime_mode in ['worker', 'grpc_worker'] %}from .entrypoints.worker.runner import run_worker
+{% endif %}from .infra.logging import configure_logging
+from .infra.tracing import configure_tracing, shutdown_tracing
+
+
+async def run(args, settings: Settings) -> None:
+    dynamic = DynamicSettings(settings)
+    async with watch_settings(dynamic):
+{% if include_llm %}
+        async def process(text: str) -> str:
+            if args.live:
+                return await generate_text(text, dynamic.current)
+            return await process_text(text)
+
+{% else %}        process = process_text
+{% endif %}{% if runtime_mode != 'cli' %}        stop = asyncio.Event()
+        loop = asyncio.get_running_loop()
+        with suppress(NotImplementedError):
+            loop.add_signal_handler(signal.SIGTERM, stop.set)
+        try:
+{% if runtime_mode in ['grpc', 'grpc_worker'] %}            if args.serve{% if runtime_mode == 'grpc_worker' %} and args.worker{% endif %}:
+{% if runtime_mode == 'grpc_worker' %}                async with asyncio.TaskGroup() as tasks:
+                    tasks.create_task(serve(settings, process, stop))
+                    tasks.create_task(run_worker(dynamic, process, stop))
+{% else %}                await serve(settings, process, stop)
+{% endif %}                return
+{% if runtime_mode == 'grpc_worker' %}            if args.serve:
+                await serve(settings, process, stop)
+                return
+{% endif %}{% endif %}{% if runtime_mode in ['worker', 'grpc_worker'] %}            if args.worker:
+                await run_worker(dynamic, process, stop)
+                return
+{% endif %}            print(await process(args.text))
+        finally:
+            with suppress(NotImplementedError):
+                loop.remove_signal_handler(signal.SIGTERM)
+{% else %}        print(await process(args.text))
+{% endif %}
+
+def main() -> None:
+    args = parse_args()
+    settings = Settings()
+    configure_logging(settings.log_level)
+    provider = configure_tracing(settings)
+    try:
+        asyncio.run(run(args, settings))
+    finally:
+        shutdown_tracing(provider)
+
+
+if __name__ == "__main__":
+    main()
+{% endif %}
