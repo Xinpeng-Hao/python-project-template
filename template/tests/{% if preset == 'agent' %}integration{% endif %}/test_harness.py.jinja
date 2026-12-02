@@ -1,0 +1,89 @@
+import asyncio
+import json
+from importlib import import_module
+from pathlib import Path
+
+import pytest
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.runnables import RunnableLambda
+from langchain_core.tools import tool
+
+from {{ package_name }}.config import Settings
+from {{ package_name }}.example import run_example
+from {{ package_name }}.graph import build_agent, run_turn
+
+
+@tool
+def available_stock(sku: str) -> str:
+    """Look up the stock of a sample SKU."""
+    return "stock=3" if sku == "ABC" else "unknown"
+
+
+def inventory_model(messages: list[BaseMessage]) -> AIMessage:
+    assert messages[0].content == "Check inventory."
+    if isinstance(messages[-1], ToolMessage):
+        return AIMessage(content=messages[-1].content)
+    return AIMessage(
+        content="",
+        tool_calls=[{"name": "available_stock", "args": {"sku": "ABC"}, "id": "stock"}],
+    )
+
+
+async def test_text_agent_runs_offline():
+    assert await run_example("Hello   Python", Settings(_env_file=None), live=False) == (
+        "Hello Python"
+    )
+
+
+async def test_same_harness_accepts_another_prompt_and_tool():
+    graph = build_agent(
+        RunnableLambda(inventory_model),
+        prompt="Check inventory.",
+        tools=[available_stock],
+    )
+    result = await run_turn(graph, "Check ABC", turn_timeout_seconds=2, recursion_limit=16)
+    assert result == "stock=3"
+
+
+async def test_step_budget_stops_repeated_tool_requests():
+    def repeating_model(_messages: list[BaseMessage]) -> AIMessage:
+        return AIMessage(
+            content="",
+            tool_calls=[{"name": "available_stock", "args": {"sku": "ABC"}, "id": "stock"}],
+        )
+
+    graph = build_agent(
+        RunnableLambda(repeating_model), prompt="Check stock.", tools=[available_stock]
+    )
+    result = await run_turn(graph, "Check ABC", turn_timeout_seconds=2, recursion_limit=5)
+    assert result == "The agent reached its step limit."
+
+
+async def test_turn_timeout_cancels_the_model():
+    stopped = asyncio.Event()
+
+    async def waiting_model(_messages: list[BaseMessage]) -> AIMessage:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            stopped.set()
+
+    graph = build_agent(RunnableLambda(waiting_model), prompt="Wait.", tools=[available_stock])
+    with pytest.raises(TimeoutError):
+        await run_turn(graph, "Wait", turn_timeout_seconds=0.5, recursion_limit=16)
+    assert stopped.is_set()
+
+
+def test_langgraph_config_loads_an_offline_agent(monkeypatch, tmp_path):
+    project = Path(__file__).resolve().parents[2]
+    config = json.loads((project / "langgraph.json").read_text(encoding="utf-8"))
+    module_name, _, export = config["graphs"]["agent"].partition(":")
+    factory = getattr(import_module(module_name), export)
+
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.delenv("APP_MODEL", raising=False)
+    graph = factory({})
+    result = asyncio.run(
+        run_turn(graph, "hello   world", turn_timeout_seconds=2, recursion_limit=16)
+    )
+    assert result == "hello world"

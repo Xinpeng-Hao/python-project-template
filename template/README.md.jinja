@@ -1,0 +1,48 @@
+# {{ project_name }}
+
+默认使用 Python 3.14.10，开发环境和 Dockerfile 均采用该版本。GitLab CI 检查 Python 3.11 至 3.14。第一次进入项目时运行以下命令。
+
+```powershell
+uv sync
+uv run --locked python -m {{ package_name }}.cli 'hello   world'
+uv run --locked ruff check .
+uv run --locked ruff format --check .
+uv run --locked python -m pytest -q
+uv build
+```
+
+示例命令打印 `hello world`。`uv sync` 首次创建 `uv.lock`，把它和 `.copier-answers.yml` 一起提交到项目仓库。Python 和依赖版本范围见 `pyproject.toml`。应用与开发依赖的精确版本见 `uv.lock`，uv 固定版本见 GitLab CI 与 Dockerfile。配置示例在 `.env.example`。调整配置时复制成 `.env`，项目从环境变量读取部署配置。
+
+{% if preset == 'agent' %}
+## 接入项目自己的业务
+
+Agent 使用 LangGraph 1.2.25。
+
+- 把规则写进 `src/{{ package_name }}/domain.py` 或该项目的业务模块。
+- 修改 `src/{{ package_name }}/tools.py` 注册工具，在 `prompts.py` 写提示词，在 `state.py` 定义状态。模型通过 `models.py` 接入，调用权限在业务适配层核验。
+- `graph.py` 组装 Agent 执行流程。测试可以通过 `build_agent(model, prompt=..., tools=...)` 注入本地模型替身。
+- 运行时的会话存储、接口类型和部署配置由该项目按需求接入。
+
+默认 CLI 使用本地模型替身。要试真实模型，先复制 `.env.example` 到 `.env`，配置 `APP_MODEL` 和对应提供商的密钥，再显式运行。
+
+```powershell
+uv run --locked --env-file .env python -m {{ package_name }}.cli 'hello   world' --live
+```
+
+模型配置中的 `APP_MODEL` 格式为 `提供商:模型名`。例如使用 OpenAI 提供商时配置 `OPENAI_API_KEY`。当前依赖包含 OpenAI 适配包。
+## 在 LangGraph Studio 中查看
+
+`langgraph.json` 在项目根目录，引用 `graph.py` 中的 `server_graph`。先把 `.env.example` 复制成 `.env`，在其中填写 `LANGSMITH_API_KEY`，再在项目目录执行下面的命令。浏览器里打开命令输出中的 Studio 地址。
+
+```powershell
+uv sync --locked --group studio
+uv run --locked --group studio python -X utf8 -m langgraph_cli dev --no-browser
+```
+
+Studio 中的 Agent 默认也用本地模型替身。配置 `APP_MODEL` 和对应提供商的密钥后，Studio 会使用真实模型。 [LangGraph 本地服务文档](https://docs.langchain.com/oss/python/langgraph/local-server)
+
+{% else %}
+## 接入项目自己的业务
+
+在 `src/{{ package_name }}/domain.py` 替换示例规则，并在 `cli.py` 适配你的输入和输出。有持久化、RPC 或其他外部系统时，按项目需要增加适配层。
+{% endif %}

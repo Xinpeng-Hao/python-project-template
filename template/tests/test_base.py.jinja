@@ -1,0 +1,11 @@
+from {{ package_name }}.config import Settings
+from {{ package_name }}.domain import normalize_text
+
+
+def test_example_text_processing():
+    assert normalize_text("  ABC   123\nxyz ") == "ABC 123 xyz"
+
+
+def test_environment_configuration(monkeypatch):
+    monkeypatch.setenv("APP_LOG_LEVEL", "DEBUG")
+    assert Settings(_env_file=None).log_level == "DEBUG"

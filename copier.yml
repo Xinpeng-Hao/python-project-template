@@ -1,0 +1,19 @@
+_subdirectory: template
+_min_copier_version: 9.11.3
+
+preset:
+  type: str
+  help: What kind of Python project are you creating?
+  choices:
+    Python base: base
+    Python agent: agent
+  default: base
+project_name:
+  type: str
+  help: Project name with lowercase letters, digits and hyphens
+  default: sample-project
+  validator: "{% if not (project_name | regex_search('^[a-z][a-z0-9]*(-[a-z0-9]+)*$')) %}Use lowercase letters, digits and single hyphens.{% endif %}"
+package_name:
+  type: str
+  default: "{{ project_name | replace('-', '_') }}_app"
+  when: false

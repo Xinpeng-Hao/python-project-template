@@ -1,0 +1,33 @@
+from collections.abc import Sequence
+
+from langchain.chat_models import init_chat_model
+from langchain_core.messages import AIMessage, BaseMessage, ToolMessage
+from langchain_core.runnables import Runnable
+from langchain_core.tools import BaseTool
+
+from .config import Settings
+from .tools import clean_text
+
+
+def demo_model(messages: list[BaseMessage]) -> AIMessage:
+    last_message = messages[-1]
+    if isinstance(last_message, ToolMessage):
+        return AIMessage(content=last_message.content)
+    return AIMessage(
+        content="",
+        tool_calls=[{"name": clean_text.name, "args": {"text": last_message.text}, "id": "demo"}],
+    )
+
+
+def create_live_model(
+    settings: Settings, tools: Sequence[BaseTool]
+) -> Runnable[list[BaseMessage], BaseMessage]:
+    if not settings.model:
+        raise ValueError("Set APP_MODEL before running with --live.")
+    model = init_chat_model(
+        settings.model,
+        timeout=settings.model_timeout_seconds,
+        max_retries=0,
+        max_tokens=settings.model_max_tokens,
+    )
+    return model.bind_tools(tools)

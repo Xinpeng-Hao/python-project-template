@@ -1,0 +1,27 @@
+import argparse
+{% if preset == 'agent' %}import asyncio
+{% endif %}
+from .config import Settings
+{% if preset == 'agent' %}from .example import run_example
+{% endif %}{% if preset == 'base' %}from .domain import normalize_text
+{% endif %}from .logging import configure_logging
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="{{ project_name }}")
+    parser.add_argument("text", help="Text to process")
+{% if preset == 'agent' %}    parser.add_argument("--live", action="store_true", help="Use the configured model provider")
+{% endif %}    args = parser.parse_args()
+
+    settings = Settings()
+    configure_logging(settings.log_level)
+{% if preset == 'agent' %}    try:
+        result = asyncio.run(run_example(args.text, settings, live=args.live))
+    except (ValueError, TimeoutError) as error:
+        parser.exit(1, str(error) + "\n")
+{% else %}    result = normalize_text(args.text)
+{% endif %}    print(result)
+
+
+if __name__ == "__main__":
+    main()
