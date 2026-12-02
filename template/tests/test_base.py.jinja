@@ -1,5 +1,10 @@
+import json
+import logging
+from io import StringIO
+
 from {{ package_name }}.config import Settings
 from {{ package_name }}.domain import normalize_text
+from {{ package_name }}.logging import JsonFormatter
 
 
 def test_example_text_processing():
@@ -9,3 +14,21 @@ def test_example_text_processing():
 def test_environment_configuration(monkeypatch):
     monkeypatch.setenv("APP_LOG_LEVEL", "DEBUG")
     assert Settings(_env_file=None).log_level == "DEBUG"
+
+
+def test_json_logging_keeps_exception_traceback():
+    stream = StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter())
+    logger = logging.Logger("example")
+    logger.addHandler(handler)
+
+    try:
+        raise ValueError("sample failure")
+    except ValueError:
+        logger.exception("Operation failed")
+
+    event = json.loads(stream.getvalue())
+    assert event["message"] == "Operation failed"
+    assert "Traceback (most recent call last)" in event["exception"]
+    assert "ValueError: sample failure" in event["exception"]
