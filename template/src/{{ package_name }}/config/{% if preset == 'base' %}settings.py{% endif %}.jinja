@@ -1,0 +1,40 @@
+from typing import Literal
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict, YamlConfigSettingsSource
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="APP_", env_file=".env", yaml_file="config.yaml", extra="ignore"
+    )
+
+    log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    grpc_address: str = "127.0.0.1:50051"
+    grpc_advertise_host: str = "127.0.0.1"
+    grpc_timeout_seconds: float = Field(default=10, gt=0)
+    shutdown_grace_seconds: float = Field(default=5, ge=0)
+    nacos_address: str | None = None
+    nacos_namespace: str = "public"
+    nacos_service_name: str = "{{ project_name }}.grpc"
+    nacos_config_data_id: str | None = None
+    nacos_config_group: str = "DEFAULT_GROUP"
+    otel_endpoint: str | None = None
+    otel_service_name: str = "{{ project_name }}"
+    worker_concurrency: int = Field(default=4, ge=1)
+    worker_poll_seconds: float = Field(default=1, gt=0)
+{% if include_llm %}    model: str | None = None
+    model_base_url: str | None = None
+    model_timeout_seconds: float = Field(default=20, gt=0)
+{% endif %}
+    @classmethod
+    def settings_customise_sources(
+        cls, settings_cls, init_settings, env_settings, dotenv_settings, file_secret_settings
+    ):
+        return (
+            init_settings,
+            env_settings,
+            dotenv_settings,
+            YamlConfigSettingsSource(settings_cls),
+            file_secret_settings,
+        )

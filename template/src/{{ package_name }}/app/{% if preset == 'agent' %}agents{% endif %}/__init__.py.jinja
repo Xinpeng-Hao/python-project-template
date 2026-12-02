@@ -1,0 +1,25 @@
+from langchain_core.runnables import RunnableConfig
+from langgraph.graph.state import CompiledStateGraph
+
+from ...config import Settings
+from ..harness.registry import AgentRegistry
+{% if agent_name < 'example_agent' %}from .{{ agent_name }}.graph import create_graph as create_main_graph
+from .example_agent.graph import create_graph as create_example_graph
+{% else %}from .example_agent.graph import create_graph as create_example_graph
+from .{{ agent_name }}.graph import create_graph as create_main_graph
+{% endif %}
+
+def create_registry(settings: Settings, *, live: bool) -> AgentRegistry:
+    registry = AgentRegistry()
+    registry.register("example_agent", create_example_graph(settings, live=live))
+    registry.register("{{ agent_name }}", create_main_graph(settings, live=live, registry=registry))
+    return registry
+
+
+def server_graph(_config: RunnableConfig) -> CompiledStateGraph:
+    settings = Settings()
+    return (
+        create_registry(settings, live=bool(settings.model))
+        .get("{{ agent_name }}")
+        .with_config({"recursion_limit": settings.recursion_limit})
+    )

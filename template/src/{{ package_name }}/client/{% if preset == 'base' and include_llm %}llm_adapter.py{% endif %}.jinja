@@ -1,0 +1,19 @@
+from openai import AsyncOpenAI
+
+from ..config import Settings
+
+
+async def complete(settings: Settings, instruction: str, text: str) -> str:
+    if not settings.model:
+        raise ValueError("Set APP_MODEL before running with --live")
+    async with AsyncOpenAI(
+        base_url=settings.model_base_url, timeout=settings.model_timeout_seconds
+    ) as client:
+        response = await client.chat.completions.create(
+            model=settings.model,
+            messages=[
+                {"role": "system", "content": instruction},
+                {"role": "user", "content": text},
+            ],
+        )
+    return response.choices[0].message.content or ""

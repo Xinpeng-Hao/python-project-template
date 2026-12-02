@@ -1,0 +1,49 @@
+{% if preset == 'agent' %}# {{ project_name }} 架构
+
+## 目录职责
+
+| 目录 | 职责 |
+| --- | --- |
+| src/{{ package_name }}/entrypoints | CLI 与 gRPC 协议接入 |
+| src/{{ package_name }}/app/workflows | 确定性应用流程与业务编排 |
+| src/{{ package_name }}/domain | 独立于框架、网络和协议的领域规则 |
+| src/{{ package_name }}/client | 外部服务调用及适配 |
+| src/{{ package_name }}/infra | 日志、调用上下文及 Nacos 技术基础设施 |
+| src/{{ package_name }}/config | 应用配置与环境变量 |
+| contracts | Protobuf 契约及生成工具 |
+| src/{{ package_name }}/gen | 只读 Protobuf 生成物，仅协议入口和 client 导入 |
+| scripts | 开发与运维辅助脚本 |
+| docs | 项目架构、设计说明及开发文档 |
+| tests/unit | 业务规则及配置单元测试 |
+| tests/integration | 服务及组件集成测试 |
+{% if preset == 'agent' %}| src/{{ package_name }}/app/agents | 平级 Agent 实例、状态、提示词及图 |
+| src/{{ package_name }}/app/harness | 共享执行循环、委派和运行限制 |
+| src/{{ package_name }}/app/tools | 可注册的模型工具 |
+| src/{{ package_name }}/app/skills | Agent Skills 指令及引用资料 |
+{% endif %}
+按需求在领域层和应用层建立独立业务模块，例如处理、计算、任务调度等。新增外部依赖通过 client 适配，应用流程由入口装配和调用。
+
+开发与运行命令见 [README](../README.md)，协作约定见 [AGENTS.md](../AGENTS.md)。
+{% else %}# {{ project_name }} 架构
+
+| 目录 | 职责 |
+| --- | --- |
+| main.py | 依赖装配、生命周期 |
+| config | 静态配置及 Nacos 动态更新 |
+| infra | 上下文、日志、追踪、错误映射及 Nacos 注册发现 |
+| gen | 只读 Protobuf 生成物 |
+| entrypoints | CLI{% if runtime_mode in ['grpc', 'grpc_worker'] %}、gRPC{% endif %}{% if runtime_mode in ['worker', 'grpc_worker'] %}、Worker{% endif %} |
+| app/services | 确定性业务工作流、算法编排 |
+{% if include_llm %}| app/prompts | 固定 Prompt 及模型输出处理 |
+{% endif %}| domain | 领域模型、枚举、异常、纯计算规则 |
+| client | 外部服务、协议转换{% if include_llm %}、直接模型调用{% endif %} |
+| proto | 源契约 |
+| scripts | 生成及检查命令 |
+| docs | 架构、设计与开发文档 |
+| tests/unit | 离线单元测试 |
+| tests/integration | 集成及契约测试 |
+
+依赖方向为 entrypoints → app → domain。app 可调用 client，client 将外部协议转换为领域模型。config 与 infra 提供通用技术能力。生成物仅供 gRPC 入口和 client 使用。
+
+开发运行命令见 [README](../README.md)。
+{% endif %}

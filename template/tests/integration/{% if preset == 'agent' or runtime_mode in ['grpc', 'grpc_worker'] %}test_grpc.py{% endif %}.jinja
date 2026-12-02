@@ -1,0 +1,23 @@
+from {{ package_name }}.client.grpc_channel import grpc_channel
+from {{ package_name }}.config import Settings
+from {{ package_name }}.entrypoints.grpc.server import running_server
+from {{ package_name }}.gen import probe_pb2, probe_pb2_grpc
+from {{ package_name }}.infra.context import current_metadata, request_context
+
+
+async def test_unary_and_stream_forward_metadata():
+    settings = Settings(_env_file=None, grpc_address="127.0.0.1:0", nacos_address=None)
+
+    async def process(text):
+        return text + ":" + dict(current_metadata())["x-md-global-userid"]
+
+    async with running_server(settings, process) as port:
+        async with grpc_channel(f"127.0.0.1:{port}") as channel:
+            stub = probe_pb2_grpc.ProbeServiceStub(channel)
+            request = probe_pb2.CheckRequest(text="hello")
+            with request_context([("x-md-global-userid", "42")]):
+                reply = await stub.Check(request, timeout=3)
+                replies = [item.message async for item in stub.Watch(request, timeout=3)]
+            assert reply.message == "hello:42"
+            assert replies == ["accepted", "hello:42"]
+    assert current_metadata() == ()

@@ -1,0 +1,30 @@
+import grpc
+from google.rpc import error_details_pb2, status_pb2
+from grpc_status import rpc_status
+
+from ..domain.enums import ErrorCode
+from ..domain.errors import DomainError
+
+
+def to_rpc_status(error: DomainError) -> grpc.Status:
+    code = (
+        grpc.StatusCode.INVALID_ARGUMENT
+        if error.code == ErrorCode.INVALID_ARGUMENT
+        else grpc.StatusCode.UNAVAILABLE
+    )
+    status = status_pb2.Status(code=code.value[0], message=str(error))
+    status.details.add().Pack(error_details_pb2.ErrorInfo(reason=error.code.value))
+    return rpc_status.to_status(status)
+
+
+def from_rpc_error(error: grpc.aio.AioRpcError) -> DomainError:
+    status = rpc_status.from_call(error)
+    if status:
+        for detail in status.details:
+            info = error_details_pb2.ErrorInfo()
+            if detail.Unpack(info):
+                try:
+                    return DomainError(status.message, ErrorCode(info.reason))
+                except ValueError:
+                    return DomainError(status.message, ErrorCode.EXTERNAL_SERVICE)
+    return DomainError(error.details() or "RPC failed", ErrorCode.EXTERNAL_SERVICE)

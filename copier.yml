@@ -17,3 +17,25 @@ package_name:
   type: str
   default: "{{ project_name | replace('-', '_') }}_app"
   when: false
+agent_name:
+  type: str
+  help: Main agent Python package name
+  default: main_agent
+  when: "{{ preset == 'agent' }}"
+  validator: "{% if not (agent_name | regex_search('^[a-z][a-z0-9_]*$')) or agent_name in ['example_agent', 'false', 'none', 'true', 'and', 'as', 'assert', 'async', 'await', 'break', 'class', 'continue', 'def', 'del', 'elif', 'else', 'except', 'finally', 'for', 'from', 'global', 'if', 'import', 'in', 'is', 'lambda', 'nonlocal', 'not', 'or', 'pass', 'raise', 'return', 'try', 'while', 'with', 'yield'] %}Use a valid lowercase Python identifier distinct from example_agent.{% endif %}"
+
+runtime_mode:
+  type: str
+  help: Base project runtime
+  choices:
+    CLI and offline processing: cli
+    gRPC service: grpc
+    Background worker: worker
+    gRPC service and worker: grpc_worker
+  default: grpc
+  when: "{{ preset == 'base' }}"
+include_llm:
+  type: bool
+  help: Include a direct LLM client and prompt example?
+  default: false
+  when: "{{ preset == 'base' }}"

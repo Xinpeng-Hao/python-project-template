@@ -1,13 +1,37 @@
-# {{ project_name }} 开发约定
+{% if preset == 'agent' %}# {{ project_name }} 开发约定
 
 - Python 环境和包依赖用 uv，锁文件随代码提交。
-- `src/` 中的业务规则与配置、命令行和网络适配分开。维护者按项目真实需求增加接口层和中间件。
-- 密钥从环境或部署侧注入。本地 `.env` 用于开发，`.env.example` 只写变量名和示例值。
-- CI 检查 Ruff、pytest 和 Python 包构建。本地变更先运行 README 中的检查命令。
+- 密钥从环境或部署侧注入。本地 .env 用于开发，.env.example 只写变量名和示例值。
+- CI 检查 Ruff、pytest 和 Python 包构建。本地变更先运行 README 中的检查命令。单元测试放 tests/unit/，集成测试放 tests/integration/；开发辅助脚本放 scripts/，设计说明放 docs/。
 - 公司已有全局规范时，按适用的仓库约定执行分支、评审、发布和升级。
+## 分层与依赖边界
+
+- entrypoints/ 按协议组织入口，负责协议转换、认证上下文接入、错误映射及调用应用层。
+- 集群内微服务默认仅暴露 gRPC。HTTP 如启用，仅用于 /health 和 /metrics。禁止向 C 端直接暴露业务接口。
+- app/workflows/ 放确定性业务编排，例如固定审批流、计算服务及任务 Worker。
+- domain/ 放领域模型及业务规则，保持无框架、无网络依赖。
+- client/ 放外部服务和模型适配，infra/ 放通用配置以外的技术基础设施。Nacos 默认显式使用 public 命名空间。
+- gen/ 为 protoc 生成物，只能通过修改 contracts 中的契约并重新生成进行变更。业务源码中仅 entrypoints/grpc/ 和 client/ 可以导入 gen/。app/ 和 domain/ 严禁直接依赖 pb2 或 pb2_grpc。
+- 应用层保持无状态。持久会话、业务数据、任务与幂等状态由具备数据所有权的服务管理。可信身份由入口认证后建立，metadata 透传本身不完成认证。
 {% if preset == 'agent' %}
-- Agent 通用循环在 `graph.py`。提示词、工具注册和模型适配通过参数组装，业务模块独立测试。
-- 工具权限来自可信的调用上下文。工具写操作使用业务系统的授权、幂等和审计。
-- 模型调用和整轮执行分别限制耗时，并限制图的执行步数。CI 使用模型替身验证行为。
-- 持久状态根据本项目会话边界接入，真实模型的效果用业务样例另行验收。
+## Agent 约定
+
+- app/agents/ 的每个 Agent 独立维护图、状态和提示词，所有 Agent 平级组织。带模型推理和工具选择的流程放 agents/，纯确定性编排放 workflows/。
+- app/harness/ 管理通用模型工具循环、委派、注册、上下文、执行预算和取消。父子关系在具体 Agent 中通过 dispatcher 的委派工具声明。同一子 Agent 可被多个父级复用。
+- app/tools/ 放按需注册的工具，app/skills/ 放产品技能的 SKILL.md 和引用文件。实际技能加载策略由业务明确接入。
+- Agent 只能接触显式注册的工具。工具写操作在业务系统授权、校验归属、幂等与审计，并传入来自可信入口的上下文。
+- 每轮新建 Agent 消息状态。CLI 与 gRPC 执行入口管理整轮超时、图步数、共享工具调用和代理深度。CI 用模型替身验证行为。
 {% endif -%}
+{% else %}# {{ project_name }} 开发约定
+
+- 使用 uv 管理依赖，提交 uv.lock。密钥通过环境或部署配置注入。
+- main.py 初始化配置、日志、追踪，装配业务与选择入口，管理退出顺序。
+- entrypoints 仅执行协议转换、上下文注入、应用调用及错误映射。集群业务接口采用 gRPC。
+- app/services 负责确定性用例与流水线编排。{% if include_llm %}app/prompts 管理固定 Prompt 和输出解析，模型请求通过 client/llm_adapter.py。{% endif %}
+- domain/core 保存纯计算与校验规则。domain 不依赖网络、gRPC、Nacos 或应用框架。
+- client 封装外部调用及协议转换。infra 管理日志、追踪、上下文、错误映射和 Nacos。
+- gen 由 proto 契约及 scripts/gen_proto.py 生成。业务代码仅 entrypoints/grpc 与 client 可导入 gen。
+- 可信身份由项目认证入口建立，metadata 透传本身不完成认证。
+- tests/unit 不依赖外部服务，tests/integration 验证组件，tests/fixtures 保存测试数据。
+- docs 保存项目设计与开发文档。提交前执行 uv run --locked python scripts/check.py 和 uv build。
+{% endif %}

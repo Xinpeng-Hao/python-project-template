@@ -1,0 +1,132 @@
+{% if preset == 'agent' %}import asyncio
+import logging
+import signal
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
+
+import grpc
+from grpc_health.v1 import health, health_pb2, health_pb2_grpc
+
+{% if preset == 'agent' %}from ...app.agents import create_registry
+from ...app.harness.runtime import run_turn
+{% else %}from ...app.workflows.normalize import process_text
+{% endif %}from ...config import Settings
+from ...gen import probe_pb2_grpc
+from ...infra.nacos import naming_client, registered_instance
+from .interceptors import ContextInterceptor
+from .servicers.probe import ProbeService
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def running_server(
+    settings: Settings, process: Callable[[str], Awaitable[str]]
+) -> AsyncIterator[int]:
+    server = grpc.aio.server(interceptors=[ContextInterceptor()])
+    probe_pb2_grpc.add_ProbeServiceServicer_to_server(ProbeService(process), server)
+    health_service = health.aio.HealthServicer()
+    health_pb2_grpc.add_HealthServicer_to_server(health_service, server)
+    port = server.add_insecure_port(settings.grpc_address)
+    await server.start()
+    try:
+        async with AsyncExitStack() as stack:
+            if settings.nacos_address:
+                naming = await stack.enter_async_context(
+                    naming_client(settings.nacos_address, namespace=settings.nacos_namespace)
+                )
+                await stack.enter_async_context(
+                    registered_instance(
+                        naming, settings.nacos_service_name, settings.grpc_advertise_host, port
+                    )
+                )
+            await health_service.set("", health_pb2.HealthCheckResponse.SERVING)
+            yield port
+    finally:
+        try:
+            await health_service.enter_graceful_shutdown()
+        finally:
+            await server.stop(settings.shutdown_grace_seconds)
+
+
+async def serve(settings: Settings{% if preset == 'agent' %}, *, live: bool{% endif %}) -> None:
+{% if preset == 'agent' %}    graph = create_registry(settings, live=live).get("{{ agent_name }}")
+
+    async def process(text: str) -> str:
+        return await run_turn(
+            graph,
+            text,
+            turn_timeout_seconds=settings.turn_timeout_seconds,
+            recursion_limit=settings.recursion_limit,
+            max_tool_calls=settings.max_tool_calls,
+            max_agent_depth=settings.max_agent_depth,
+        )
+{% else %}    async def process(text: str) -> str:
+        return process_text(text)
+{% endif %}
+    stop = asyncio.Event()
+    loop = asyncio.get_running_loop()
+    try:
+        loop.add_signal_handler(signal.SIGTERM, stop.set)
+    except NotImplementedError:
+        pass  # Windows uses Ctrl+C.
+    try:
+        async with running_server(settings, process) as port:
+            logger.info("gRPC ready on port %s", port)
+            await stop.wait()
+    finally:
+        loop.remove_signal_handler(signal.SIGTERM)
+{% else %}import asyncio
+import logging
+from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AsyncExitStack, asynccontextmanager
+
+import grpc
+from grpc_health.v1 import health, health_pb2, health_pb2_grpc
+
+from ...config import Settings
+from ...gen import probe_pb2_grpc
+from ...infra.nacos import naming_client, registered_instance
+from .interceptors import ContextInterceptor
+from .servicers.probe import ProbeService
+
+logger = logging.getLogger(__name__)
+
+
+@asynccontextmanager
+async def running_server(
+    settings: Settings, process: Callable[[str], Awaitable[str]]
+) -> AsyncIterator[int]:
+    server = grpc.aio.server(interceptors=[ContextInterceptor()])
+    probe_pb2_grpc.add_ProbeServiceServicer_to_server(ProbeService(process), server)
+    health_service = health.aio.HealthServicer()
+    health_pb2_grpc.add_HealthServicer_to_server(health_service, server)
+    port = server.add_insecure_port(settings.grpc_address)
+    await server.start()
+    try:
+        async with AsyncExitStack() as stack:
+            if settings.nacos_address:
+                naming = await stack.enter_async_context(
+                    naming_client(settings.nacos_address, namespace=settings.nacos_namespace)
+                )
+                await stack.enter_async_context(
+                    registered_instance(
+                        naming, settings.nacos_service_name, settings.grpc_advertise_host, port
+                    )
+                )
+            await health_service.set("", health_pb2.HealthCheckResponse.SERVING)
+            yield port
+    finally:
+        try:
+            await health_service.enter_graceful_shutdown()
+        finally:
+            await server.stop(settings.shutdown_grace_seconds)
+
+
+async def serve(
+    settings: Settings, process: Callable[[str], Awaitable[str]], stop: asyncio.Event
+) -> None:
+    async with running_server(settings, process) as port:
+        logger.info("gRPC ready on port %s", port)
+        await stop.wait()
+{% endif %}

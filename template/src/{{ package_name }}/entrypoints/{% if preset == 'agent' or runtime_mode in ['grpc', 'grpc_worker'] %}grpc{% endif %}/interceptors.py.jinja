@@ -1,0 +1,79 @@
+{% if preset == 'agent' %}import grpc
+
+from ...infra.context import request_context
+
+
+class ContextInterceptor(grpc.aio.ServerInterceptor):
+    async def intercept_service(self, continuation, handler_call_details):
+        handler = await continuation(handler_call_details)
+        if handler is None:
+            return None
+
+        if handler.unary_unary:
+
+            async def unary(request, context):
+                with request_context(context.invocation_metadata()):
+                    return await handler.unary_unary(request, context)
+
+            return handler._replace(unary_unary=unary)
+        if handler.unary_stream:
+
+            async def stream(request, context):
+                with request_context(context.invocation_metadata()):
+                    async for response in handler.unary_stream(request, context):
+                        yield response
+
+            return handler._replace(unary_stream=stream)
+        return handler
+{% else %}import grpc
+from opentelemetry import trace
+from opentelemetry.propagate import extract
+
+from ...domain.errors import DomainError
+from ...infra.context import request_context
+from ...infra.errors import to_rpc_status
+
+
+class ContextInterceptor(grpc.aio.ServerInterceptor):
+    async def intercept_service(self, continuation, handler_call_details):
+        handler = await continuation(handler_call_details)
+        if handler is None:
+            return None
+
+        if handler.unary_unary:
+
+            async def unary(request, context):
+                headers = context.invocation_metadata()
+                carrier = {key: value for key, value in headers if isinstance(value, str)}
+                with (
+                    request_context(headers),
+                    trace.get_tracer(__name__).start_as_current_span(
+                        handler_call_details.method, context=extract(carrier)
+                    ),
+                ):
+                    try:
+                        return await handler.unary_unary(request, context)
+                    except DomainError as error:
+                        await context.abort_with_status(to_rpc_status(error))
+
+            return handler._replace(unary_unary=unary)
+        if handler.unary_stream:
+
+            async def stream(request, context):
+                headers = context.invocation_metadata()
+                carrier = {key: value for key, value in headers if isinstance(value, str)}
+                with (
+                    request_context(headers),
+                    trace.get_tracer(__name__).start_as_current_span(
+                        handler_call_details.method, context=extract(carrier)
+                    ),
+                ):
+                    try:
+                        async for response in handler.unary_stream(request, context):
+                            yield response
+                    except DomainError as error:
+                        await context.abort_with_status(to_rpc_status(error))
+
+            return handler._replace(unary_stream=stream)
+        return handler
+{% endif %}

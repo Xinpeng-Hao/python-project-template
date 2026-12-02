@@ -1,0 +1,6 @@
+from ...client.llm_adapter import complete
+from ...config import Settings
+
+
+async def generate_text(text: str, settings: Settings) -> str:
+    return await complete(settings, "Summarize the supplied text concisely.", text)
