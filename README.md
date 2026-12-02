@@ -7,6 +7,71 @@
 | `base` | 数据处理、业务脚本、命令行工具、新服务的 Python 工程起点 | Python 包、运行入口、配置、日志、测试、CI 和 Dockerfile |
 | `agent` | 客服助手、内部助手、投研助手等 | 共用工程配置，另加 Agent 执行循环、可替换的模型和工具、本地运行示例 |
 
+## 生成后的目录结构
+
+以下使用本文的两个示例项目名，展示执行 Copier 生成命令后得到的目录和文件。
+
+### 普通项目 base
+
+```text
+inventory-importer/
+├── .copier-answers.yml          # 模板生成参数，供后续 Copier 更新使用
+├── .dockerignore                # Docker 构建时忽略的文件
+├── .env.example                 # 环境变量配置示例
+├── .gitignore                   # Git 忽略规则
+├── .gitlab-ci.yml               # GitLab CI 检查、测试和构建配置
+├── .python-version              # 默认 Python 版本
+├── AGENTS.md                    # 项目开发约定
+├── Dockerfile                   # Docker 镜像构建配置
+├── pyproject.toml               # 项目信息、依赖、构建和工具配置
+├── README.md                    # 项目运行和开发说明
+├── src/                         # 项目源代码
+│   └── inventory_importer_app/  # Python 应用包
+│       ├── __init__.py          # 包初始化文件
+│       ├── cli.py               # 命令行入口
+│       ├── config.py            # 应用配置与环境变量读取
+│       ├── domain.py            # 业务规则
+│       └── logging.py           # 日志配置
+└── tests/                       # 测试代码
+    └── test_base.py             # 业务规则和配置测试
+```
+
+### Agent 项目 agent
+
+```text
+support-assistant/
+├── .copier-answers.yml          # 模板生成参数，供后续 Copier 更新使用
+├── .dockerignore                # Docker 构建时忽略的文件
+├── .env.example                 # 环境变量及模型配置示例
+├── .gitignore                   # Git 忽略规则
+├── .gitlab-ci.yml               # GitLab CI 检查、测试和构建配置
+├── .python-version              # 默认 Python 版本
+├── AGENTS.md                    # 项目开发约定
+├── Dockerfile                   # Docker 镜像构建配置
+├── langgraph.json               # LangGraph 图及 Studio 加载配置
+├── pyproject.toml               # 项目信息、依赖、构建和工具配置
+├── README.md                    # 项目运行、模型接入和 Studio 使用说明
+├── src/                         # 项目源代码
+│   └── support_assistant_app/   # Python 应用包
+│       ├── __init__.py          # 包初始化文件
+│       ├── cli.py               # Agent 命令行入口
+│       ├── config.py            # 应用配置、模型参数和执行限制
+│       ├── domain.py            # 业务规则
+│       ├── example.py           # Agent 调用示例
+│       ├── graph.py             # Agent 执行图、模型与工具调用循环
+│       ├── logging.py           # 日志配置
+│       ├── models.py            # 本地模型替身与真实模型适配
+│       ├── prompts.py           # 系统提示词
+│       ├── state.py             # Agent 状态定义
+│       └── tools.py             # 工具定义与注册
+└── tests/                       # 测试代码
+    ├── integration/
+    │   └── test_harness.py      # Agent 执行、工具调用、执行限制及图加载测试
+    └── test_base.py             # 业务规则和配置测试
+```
+
+两种项目首次执行 `uv sync` 后，还会在项目根目录下生成 `.venv/`（本地 Python 虚拟环境）和 `uv.lock`（依赖锁文件）。`uv.lock` 随项目代码提交，`.venv/` 由 `.gitignore` 忽略。需要自定义运行配置时，可以将 `.env.example` 复制为本地 `.env`。
+
 ## 开始之前
 
 准备 Git 和 Python。生成的项目默认用 Python 3.14.10，uv 可以自动安装该版本。先把这份模板放到本机，确认模板目录里能看到 `copier.yml`。接下来按操作系统选择一节，先安装工具，再任选一种项目生成。两个示例可以在同一个终端窗口里分别执行。
